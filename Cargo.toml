@@ -1,6 +1,6 @@
 [package]
 name = "beatai"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "BeatAI, a music studio with Liquid Glass controls"
 publish = false
@@ -26,6 +26,11 @@ rfd = { version = "0.18.0", default-features = false }
 arboard = { version = "3.7.0", default-features = false }
 dirs = "7.0"
 png = { version = "0.18.1", optional = true }
+# the Agent's bubble: the panel the family of apps shares, in the repo beside this one, and what draws it over the song
+adzim-agent = { path = "../adzim-agent" }
+egui = { version = "0.37", default-features = false }
+egui-wgpu = { version = "0.37", default-features = false }
+egui-winit = { version = "0.37", default-features = false, features = ["links", "clipboard"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 muda = { version = "0.21.2", default-features = false }

@@ -1,5 +1,6 @@
 #!/bin/zsh
-# Builds BeatAI for the Mac (Apple silicon): dist/BeatAI.app and dist/BeatAI-<version>.dmg.
+# Builds BeatAI for the Mac (Apple silicon): dist/BeatAI.app, dist/BeatAI-<version>.dmg, and the zip for AI Suite.
+# The repo adzim-agent has to be beside this one: the Agent's panel and brain come from it.
 #   pack/make_mac.sh [--skip-build]
 # Signed ad hoc, so another Mac asks before it opens it the first time.
 set -e
@@ -13,6 +14,7 @@ fi
 APP=dist/BeatAI.app; rm -rf $APP; mkdir -p $APP/Contents/{MacOS,Resources}
 cp target/release/beatai $APP/Contents/MacOS/BeatAI
 cp pack/icon/{BeatAI.icns,Assets.car} $APP/Contents/Resources/
+pack/agent_files.sh $APP/Contents/Resources
 python3 pack/licences.py > $APP/Contents/Resources/Licences.txt
 sed "s/@VERSION@/$VERSION/" pack/mac/Info.plist.in > $APP/Contents/Info.plist
 plutil -lint -s $APP/Contents/Info.plist
@@ -29,3 +31,6 @@ hdiutil create -quiet -srcfolder $T/root -volname BeatAI -fs HFS+ -format ULFO $
 hdiutil verify -quiet $T/BeatAI.dmg
 mv -f $T/BeatAI.dmg dist/BeatAI-$VERSION.dmg
 ls -la dist/BeatAI-$VERSION.dmg
+
+# the same app for AI Suite, which installs it from a zip; its entry in the list is beside it
+python3 pack/mac/suite_zip.py $APP dist/installer

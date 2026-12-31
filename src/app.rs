@@ -1101,7 +1101,7 @@ impl App {
         g.title = mix(bx + 52.0, l + 16.0, side);
         g.acts = rect(w - 12.0 - acts, 12.0, acts, 40.0);
         g.tabs = rect(if w - l >= 900.0 { mid - tabs / 2.0 } else { w - 20.0 - acts - tabs }, 12.0, tabs, 40.0);
-        let dx = (mid - (dw + 64.0) / 2.0).clamp(8.0, (w - dw - 72.0).max(8.0));
+        let dx = (mid - (dw + 64.0) / 2.0).clamp(8.0, (w - dw - 72.0 - 48.0).max(8.0)); // the Agent's bubble is in the corner
         g.dock = rect(dx, h - 72.0, dw, 56.0);
         g.rack_b = rect(dx + dw + 8.0, h - 72.0, 56.0, 56.0);
         g.tag = rect(mix(dx + 10.0, dx - 92.0, self.mo.rec.v), h - 64.0, 84.0, 40.0);

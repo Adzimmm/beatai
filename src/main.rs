@@ -1,8 +1,10 @@
 //! BeatAI: a music studio with controls of glass. This file is the window; everything in it is drawn and decided elsewhere.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod agent;
 mod app;
 mod audio;
+mod bubble;
 #[cfg(feature = "drive")]
 mod drive;
 mod dsp;
@@ -25,9 +27,11 @@ mod roll;
 mod song;
 mod sounds;
 mod synth;
+mod tools;
 mod ui;
 
-use app::{App, Ask, Op, Settings, Want};
+use app::{App, Ask, Op, Settings, Typing, Want};
+use bubble::Bubble;
 use engine::Desk;
 use gfx::Rgb;
 use gfx::gpu::{Gpu, Shown};
@@ -74,6 +78,8 @@ struct Live {
     window: Arc<Window>,
     /// gone for a moment while the graphics driver is being replaced
     gpu: Option<Gpu>,
+    bubble: Bubble,
+    agent: Option<agent::Link>,
     line: EventLoopProxy<Event>,
     midi: Midi,
     out: Option<Output>,
@@ -142,12 +148,13 @@ impl Live {
         app.lights = native.lights(&window);
         app.sys_dark = window.theme() == Some(Theme::Dark);
         app.work.wake = Some(wake.clone());
+        let (bubble, agent) = (Bubble::new(Some(&window)), agent::Link::open(wake.clone()));
         (app.u().calm, app.sys_solid) = platform::ease();
         app.start(given);
         app.boot();
         let now = Instant::now();
         let mut l = Live {
-            app, window, gpu: Some(gpu), line: line.clone(), midi: Midi::new(wake), out: None, mic: None, out_no: 0, mic_no: 0, opening: false,
+            app, window, gpu: Some(gpu), bubble, agent, line: line.clone(), midi: Midi::new(wake), out: None, mic: None, out_no: 0, mic_no: 0, opening: false,
             t0: now, last: now, flowing: false, owed: 0.0, beat: 1.0 / 60.0, awake: now, due: None, looked: now, hidden: false,
             size: (s.width, s.height), dpr, pulled: false, mods: ModifiersState::empty(), left_is: Button::Left, dropped: vec![], asking: false, set, cursor: Cursor::Arrow, title: String::new(), bg: [-1.0; 3], done: false,
             #[cfg(feature = "drive")]
@@ -190,6 +197,7 @@ impl Live {
     /* ───────── pictures ───────── */
 
     fn frame(&mut self, native: &Native) {
+        self.ask_agent();
         if !self.fit(native) {
             return;
         }
@@ -225,13 +233,17 @@ impl Live {
                 }
             }
         }
-        let draw = self.app.step(dt.min(0.05));
+        self.bubble.carry(|| native.pointer(&self.window));
+        let draw = self.app.step(dt.min(0.05)) | (self.bubble.due && !self.hidden);
         let mut wait = None;
         if draw && !self.hidden {
             self.app.build();
+            if self.agent.is_some() {
+                self.bubble.frame(&self.window, &self.app);
+            }
             #[cfg(feature = "drive")]
             let made = Instant::now();
-            let shown = self.gpu.as_mut().map_or(Shown::Again, |g| g.show(&self.app.picture()));
+            let shown = self.gpu.as_mut().map_or(Shown::Again, |g| g.show(&self.app.picture(), &mut self.bubble.layer));
             #[cfg(feature = "drive")]
             if let Some(p) = &mut self.puppet {
                 p.seen(t, (made - t).as_secs_f32() * 1000.0, made.elapsed().as_secs_f32() * 1000.0);
@@ -255,6 +267,14 @@ impl Live {
         } else if self.flowing || t < self.awake {
             // nothing on the screen holds the pace now, so the clock does
             self.due = Some(t + Duration::from_secs_f32(wait.unwrap_or(if self.hidden { 0.033 } else { 0.01 })));
+        }
+    }
+
+    /// Does to the song what the Agent asked for.
+    fn ask_agent(&mut self) {
+        if let Some(a) = &mut self.agent {
+            a.tick(&mut self.app);
+            adzim_agent::set_recording(self.app.take.is_some());
         }
     }
 
@@ -299,13 +319,14 @@ impl Live {
         if let Ok(g) = pollster::block_on(Gpu::new(Some(self.window.clone()), self.size.0, self.size.1)) {
             self.gpu = Some(g);
             self.app.u().d.text.wipe();
+            self.bubble.renew();
             self.app.poke();
         }
     }
 
     /// Keeps what the system draws around the picture in line with it.
     fn dress(&mut self, native: &Native) {
-        let c = self.app.cursor();
+        let c = self.bubble.cursor().unwrap_or_else(|| self.app.cursor());
         if c != self.cursor {
             self.cursor = c;
             self.window.set_cursor(match c {
@@ -379,12 +400,16 @@ impl Live {
     fn event(&mut self, e: Event) {
         self.app.now = self.secs();
         match e {
-            Event::Wake => {}
+            Event::Wake => self.ask_agent(),
+            Event::Run(op) if !self.asking && self.bubble.command(op) => {}
             Event::Run(op) => {
                 // a question comes before the menu bar
                 if !self.asking && (!self.app.asking() || op == Op::Quit) {
                     self.app.close_menu();
                     self.app.run(op);
+                    if self.app.typing != Typing::No {
+                        self.bubble.let_go();
+                    }
                 }
             }
             Event::Given => self.app.dropped(platform::given()),
@@ -555,6 +580,19 @@ impl Live {
         self.app.now = self.secs();
         self.app.mods = self.hand();
         let d = self.dpr as f64;
+        if self.agent.is_some() && self.bubble.event(&self.window, &e, self.mods, self.app.pressed.is_some()) {
+            // the song under the bubble feels nothing of it
+            match e {
+                WindowEvent::CursorMoved { .. } => self.app.leave(),
+                WindowEvent::MouseInput { state: ElementState::Pressed, .. } => {
+                    self.app.close_menu();
+                    self.app.end_typing(true);
+                }
+                _ => {}
+            }
+            self.touch(0.15);
+            return;
+        }
         match e {
             WindowEvent::CloseRequested => self.app.run(Op::Quit),
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
@@ -609,7 +647,12 @@ impl Live {
             WindowEvent::KeyboardInput { event, .. } => self.key(event),
             WindowEvent::Ime(Ime::Commit(s)) => self.app.text(&s),
             WindowEvent::DroppedFile(p) => self.dropped.push(p),
-            _ => return,
+            _ => {
+                if self.bubble.due {
+                    self.window.request_redraw();
+                }
+                return;
+            }
         }
         self.touch(0.15);
     }
@@ -620,6 +663,9 @@ impl Live {
             return;
         }
         let files = std::mem::take(&mut self.dropped);
+        if self.bubble.take_drop() {
+            return self.touch(0.3); // they go with the message to the Agent
+        }
         if self.app.asking() || self.asking {
             return;
         }
@@ -680,11 +726,17 @@ impl ApplicationHandler<Event> for Shell {
             l.due = None;
             l.window.request_redraw();
         }
+        if l.bubble.next.is_some_and(|n| n <= now) {
+            l.bubble.next = None;
+            l.bubble.due = true;
+            l.window.request_redraw();
+        }
         let look = l.looked + Duration::from_secs(2);
         if look <= now {
             l.look();
         }
         let next = l.looked + Duration::from_secs(2);
+        let next = l.bubble.next.map_or(next, |n| n.min(next));
         el.set_control_flow(ControlFlow::WaitUntil(l.due.map_or(next, |d| d.min(next))));
     }
 
@@ -699,6 +751,14 @@ impl ApplicationHandler<Event> for Shell {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // no window: the Agent's way to the song
+    if args.first().is_some_and(|a| a == "--mcp") {
+        if let Err(e) = agent::mcp() {
+            eprintln!("BeatAI is not open: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     #[cfg(feature = "drive")]
     if args.first().is_some_and(|a| a == "--drive") {
         drive::run(args[1..].to_vec());

@@ -2,20 +2,27 @@
 
 Studio muzik (DAW) untuk Mac dan Windows, ditulis dalam Rust. Rupa kacanya dilukis terus oleh cip grafik.
 
-## Status (versi 0.1.0)
+## Status (versi 0.2.0)
 
 - Mac (Apple silicon): diuji dalam tetingkap sebenar, 60 gambar sesaat, bunyi tidak putus.
 - Windows 10/11: dibina dari Mac dan belum pernah dijalankan di PC Windows.
+- Agent (gelembung robot di bucu kanan bawah, atau Cmd/Ctrl+Shift+A): sembang dengan Claude atau ChatGPT guna akaun sendiri, dan ia ubah lagu yang terbuka. Setiap perubahan boleh diundur (Undo).
 - Rakaman mikrofon belum diuji.
-- Belum ada: fungsi AI, plugin VST/AU, eksport MP3, Mac Intel.
+- Belum ada: plugin VST/AU, eksport MP3, Mac Intel.
 - Aplikasi belum ditandatangani secara rasmi, jadi Mac dan Windows memberi amaran kali pertama dibuka.
 
 ## Bina
 
+Repo [adzim-agent](https://github.com/Adzimmm/adzim-agent) mesti ada di sebelah folder ini (panel dan otak Agent datang dari situ):
+
+```
+git clone https://github.com/Adzimmm/adzim-agent ../adzim-agent
+```
+
 | Untuk | Arahan | Hasil |
 |---|---|---|
 | Cuba cepat di Mac | `cargo run --release` | terus terbuka |
-| Mac (Apple silicon) | `pack/make_mac.sh` | `dist/BeatAI.app` dan `dist/BeatAI-<versi>.dmg` |
+| Mac (Apple silicon) | `pack/make_mac.sh` | `dist/BeatAI.app`, `dist/BeatAI-<versi>.dmg` dan zip untuk AI Suite |
 | Windows 10/11 (x64), dibina dari Mac | `pack/make_windows.sh` | `dist/BeatAI-Setup-<versi>.exe` dan zip |
 
 Untuk Windows, pasang dulu: `brew install zig makensis` dan `rustup target add x86_64-pc-windows-gnullvm`.
@@ -32,6 +39,9 @@ Nombor versi ada di satu tempat sahaja: `Cargo.toml`.
 | `src/playlist.rs`, `roll.rs`, `mixer.rs`, `panels.rs`, `menus.rs` | setiap paparan |
 | `src/gfx/` | pelukis kaca, bentuk dan huruf |
 | `src/files.rs`, `audio.rs`, `record.rs`, `io.rs` | simpan, import, eksport, rakam, peranti bunyi |
+| `src/bubble.rs` | gelembung Agent, dilukis dengan egui di atas gambar BeatAI |
+| `src/agent.rs`, `src/tools.rs` | pelayan MCP (`BeatAI --mcp`) dan apa yang Agent boleh buat pada lagu |
+| `pack/agent/BEATAI.md` | panduan yang Agent baca |
 | `src/platform.rs` | apa yang berbeza antara Mac dan Windows |
 | `pack/` | ikon dan skrip pembungkusan |
 | `preview/index.html` | preview UI asal |

@@ -3,6 +3,7 @@
 //! `beatai --drive script.txt [--inter] [song.beatai]`
 
 use crate::app::*;
+use crate::bubble::{Bubble, Layer};
 use crate::dsp::Frame;
 use crate::engine::{Engine, pair};
 use crate::gfx::gpu::Gpu;
@@ -22,6 +23,7 @@ struct Run {
     left: f64,
     heard: Vec<Frame>,
     slowest: f64,
+    bubble: Bubble,
 }
 
 impl Run {
@@ -48,7 +50,7 @@ impl Run {
                     println!("  slow picture: {:.1} ms at {:.2}, {} letters", took * 1000.0, self.now, pic.uploads.len());
                 }
                 if !pic.uploads.is_empty() {
-                    let _ = self.gpu.read(&pic);
+                    let _ = self.gpu.read(&pic, &mut Layer::default());
                 }
             }
             for w in std::mem::take(&mut self.app.wants) {
@@ -58,7 +60,7 @@ impl Run {
     }
     fn shot(&mut self, path: &Path) {
         self.app.build();
-        let (w, h, px) = self.gpu.read(&self.app.picture());
+        let (w, h, px) = self.gpu.read(&self.app.picture(), &mut self.bubble.layer);
         let mut e = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(path).expect("a place for the picture")), w, h);
         e.set_color(png::ColorType::Rgba);
         e.set_depth(png::BitDepth::Eight);
@@ -162,7 +164,7 @@ pub fn run(args: Vec<String>) {
         app.start(song);
     }
     app.boot();
-    let mut r = Run { app, engine, gpu, dpr, now: 0.0, left: 0.0, heard: vec![], slowest: 0.0 };
+    let mut r = Run { app, engine, gpu, dpr, now: 0.0, left: 0.0, heard: vec![], slowest: 0.0, bubble: Bubble::new(None) };
     for (i, line) in script.lines().enumerate() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -186,6 +188,24 @@ pub fn run(args: Vec<String>) {
             "move" => {
                 r.go(n(1), n(2));
                 r.frames(1);
+            }
+            // the Agent's bubble: `bubble` draws it, `bubble x y` clicks there first
+            "bubble" => {
+                use egui::{Event as E, PointerButton as P, pos2};
+                let at = pos2(n(1), n(2));
+                let hit = |pressed| E::PointerButton { pos: at, button: P::Primary, pressed, modifiers: Default::default() };
+                let steps = if v.len() > 2 { vec![vec![], vec![E::PointerMoved(at)], vec![hit(true)], vec![hit(false)]] } else { vec![] };
+                for e in steps.into_iter().chain([vec![], vec![], vec![], vec![]]) {
+                    r.now += 0.05;
+                    r.bubble.still(&r.app, r.dpr, r.now, e);
+                }
+            }
+            // one of the Agent's tools: `agent name {json}`
+            "agent" => {
+                let (t, a) = rest.split_once(' ').unwrap_or((rest, "{}"));
+                let here = Path::new("target/agent");
+                println!("  {:?}", crate::tools::call(&mut r.app, t, &serde_json::from_str(a).expect("json"), here, here).map(|v| v.to_string()));
+                r.frames(2);
             }
             "press" => r.app.press(Button::Left),
             "release" => r.app.release(Button::Left),

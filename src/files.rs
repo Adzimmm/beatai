@@ -301,7 +301,7 @@ impl App {
     }
 
     /// Writes the song as WAV: one file, or one for every channel that plays.
-    fn export(&mut self, path: PathBuf, stems: bool) {
+    pub fn export(&mut self, path: PathBuf, stems: bool) {
         if self.job.is_some() {
             return;
         }

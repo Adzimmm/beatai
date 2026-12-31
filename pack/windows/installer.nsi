@@ -42,6 +42,13 @@ Section
     Abort
   written:
   File "${FROM}\Licences.txt"
+  ; all of the Agent anew: a file of an older version must not stay beside the new ones
+  RMDir /r "$INSTDIR\adzim"
+  SetOutPath "$INSTDIR\adzim"
+  File /r "${FROM}\adzim\*.*"
+  SetOutPath "$INSTDIR\tools"
+  File "${FROM}\tools\uv.exe"
+  SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\BeatAI.lnk" "$INSTDIR\BeatAI.exe"
   CreateShortcut "$DESKTOP\BeatAI.lnk" "$INSTDIR\BeatAI.exe"
@@ -68,6 +75,9 @@ Section Uninstall
     Abort
   free:
   Delete "$INSTDIR\Licences.txt"
+  Delete "$INSTDIR\tools\uv.exe"
+  RMDir "$INSTDIR\tools"
+  RMDir /r "$INSTDIR\adzim"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\BeatAI.lnk"

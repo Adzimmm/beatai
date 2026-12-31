@@ -8,7 +8,7 @@ for target in ("aarch64-apple-darwin", "x86_64-pc-windows-gnullvm"):
     m = json.loads(subprocess.run(["cargo", "metadata", "--format-version", "1", "--locked", "--offline", "--filter-platform", target], cwd=ROOT, capture_output=True, check=True).stdout)
     used = {n["id"] for n in m["resolve"]["nodes"]}
     for p in m["packages"]:
-        if p["id"] in used and p["name"] != "beatai":
+        if p["id"] in used and p["name"] not in ("beatai", "adzim-agent"):
             libs[(p["name"], p["version"])] = p
 
 texts, bare = {}, []

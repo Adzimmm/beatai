@@ -1,5 +1,6 @@
 //! Turns a list of shapes and panes of glass into a picture.
 
+use crate::bubble::Layer;
 use bytemuck::{Pod, Zeroable};
 use std::ops::Range;
 use std::sync::Arc;
@@ -125,6 +126,8 @@ pub struct Gpu {
     rt: Vec<Target>,
     glass_in: Vec<BindGroup>,
     chain: Vec<Target>, // five halvings, then light, heavy-half, heavy
+    /// draws the Agent's bubble over the picture
+    over: egui_wgpu::Renderer,
     lost: Arc<AtomicBool>,
     #[cfg_attr(not(feature = "drive"), allow(dead_code))]
     pub name: String,
@@ -267,7 +270,9 @@ impl Gpu {
                 config.alpha_mode = CompositeAlphaMode::Opaque;
             }
         }
+        let over = egui_wgpu::Renderer::new(&device, FORMAT, egui_wgpu::RendererOptions::default());
         let mut gpu = Gpu {
+            over,
             device, queue, surface, config, shapes, copy, down, up, glass, bgl_u, bgl_1, bgl_3, smp, atlas, atlas_bind, inst, views, panes,
             size: (0, 0), rt: vec![], glass_in: vec![], chain: vec![], lost, name,
         };
@@ -323,9 +328,10 @@ impl Gpu {
     pub fn in_step(&self, _on: bool) {}
 
     /// Draws to the window.
-    pub fn show(&mut self, pic: &Picture) -> Shown {
+    pub fn show(&mut self, pic: &Picture, layer: &mut Layer) -> Shown {
         // letters come only once, so they are taken even when the picture is not shown
         self.take_letters(pic);
+        self.take_layer(layer);
         let Some(surface) = &self.surface else { return Shown::Hidden };
         let frame = match surface.get_current_texture() {
             CurrentSurfaceTexture::Success(f) => f,
@@ -339,8 +345,41 @@ impl Gpu {
         };
         let view = frame.texture.create_view(&Default::default());
         self.paint(pic, &view);
+        self.paint_layer(layer, &view);
         self.queue.present(frame);
         Shown::Yes
+    }
+
+    fn take_layer(&mut self, layer: &mut Layer) {
+        for (id, all) in &layer.new.set {
+            for d in all {
+                self.over.update_texture(&self.device, &self.queue, *id, d);
+            }
+        }
+        // what is freed was let go after the last picture, and nothing drawn from now on uses it
+        for id in &layer.new.free {
+            self.over.free_texture(id);
+        }
+        layer.new.clear();
+    }
+
+    /// Draws the bubble over a finished picture.
+    fn paint_layer(&mut self, layer: &Layer, out: &TextureView) {
+        if layer.jobs.is_empty() {
+            return;
+        }
+        let screen = egui_wgpu::ScreenDescriptor { size_in_pixels: [self.size.0, self.size.1], pixels_per_point: layer.scale };
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        let more = self.over.update_buffers(&self.device, &self.queue, &mut enc, &layer.jobs, &screen);
+        let mut p = enc
+            .begin_render_pass(&RenderPassDescriptor {
+                color_attachments: &[Some(RenderPassColorAttachment { view: out, depth_slice: None, resolve_target: None, ops: Operations { load: LoadOp::Load, store: StoreOp::Store } })],
+                ..Default::default()
+            })
+            .forget_lifetime();
+        self.over.render(&mut p, &layer.jobs, &screen);
+        drop(p);
+        self.queue.submit(more.into_iter().chain([enc.finish()]));
     }
 
     fn take_letters(&self, pic: &Picture) {
@@ -463,11 +502,13 @@ impl Gpu {
 
     /// Draws and reads the picture back as rows of RGBA.
     #[cfg(feature = "drive")]
-    pub fn read(&mut self, pic: &Picture) -> (u32, u32, Vec<u8>) {
+    pub fn read(&mut self, pic: &Picture, layer: &mut Layer) -> (u32, u32, Vec<u8>) {
         let (w, h) = self.size;
         let t = self.target(w, h);
         self.take_letters(pic);
         self.paint(pic, &t.view);
+        self.take_layer(layer);
+        self.paint_layer(layer, &t.view);
         let row = (w * 4).next_multiple_of(256);
         let buf = self.device.create_buffer(&BufferDescriptor { label: None, size: (row * h) as u64, usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ, mapped_at_creation: false });
         let mut enc = self.device.create_command_encoder(&Default::default());
