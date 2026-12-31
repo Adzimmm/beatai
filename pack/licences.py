@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""Writes the licences of everything that is inside BeatAI: the libraries for the Mac and for Windows, and the font."""
+import json, os, re, subprocess
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+libs = {}
+for target in ("aarch64-apple-darwin", "x86_64-pc-windows-gnullvm"):
+    m = json.loads(subprocess.run(["cargo", "metadata", "--format-version", "1", "--locked", "--offline", "--filter-platform", target], cwd=ROOT, capture_output=True, check=True).stdout)
+    used = {n["id"] for n in m["resolve"]["nodes"]}
+    for p in m["packages"]:
+        if p["id"] in used and p["name"] != "beatai":
+            libs[(p["name"], p["version"])] = p
+
+texts, bare = {}, []
+for (name, version), p in sorted(libs.items()):
+    here = os.path.dirname(p["manifest_path"])
+    found = sorted(f for f in os.listdir(here) if re.match(r"(licen[cs]e|copying|copyright|notice|unlicen[cs]e)", f, re.I) and os.path.isfile(os.path.join(here, f)))
+    mit = [f for f in found if "mit" in f.lower()]
+    if mit and "MIT" in (p["license"] or ""):
+        found = mit + [f for f in found if re.match(r"(notice|copyright)", f, re.I)]
+    for f in found:
+        with open(os.path.join(here, f), encoding="utf8", errors="replace") as o:
+            texts.setdefault(o.read().strip(), []).append(f"{name} {version}")
+    if not found:
+        bare.append(f"{name} {version}")
+
+print("BeatAI is made with the libraries and the font below. Thanks to the people who made them.\n")
+print("The libraries are used unchanged. Their source is at https://crates.io/crates/<name>.\n")
+for (name, version), p in sorted(libs.items()):
+    by = ", ".join(re.sub(r" *<.*?>", "", a) for a in p["authors"])
+    print(f"{name} {version}: {p['license'] or 'see its text below'}{f' ({by})' if by else ''}")
+for t, who in sorted(texts.items(), key=lambda x: x[1][0].lower()):
+    print("\n" + "=" * 78 + "\n" + ", ".join(sorted(set(who))) + "\n" + "=" * 78 + "\n\n" + t)
+plain = [b for b in bare if "MIT" in (libs[tuple(b.rsplit(" ", 1))]["license"] or "")]
+print("\n" + "=" * 78 + "\nUsed under the MIT licence, by the people named above: " + ", ".join(plain) + "\n" + "=" * 78 + """
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.""")
+with open(os.path.join(ROOT, "assets/fonts/OFL-Inter.txt"), encoding="utf8") as o:
+    print("\n" + "=" * 78 + "\nInter, the font\n" + "=" * 78 + "\n\n" + o.read().strip())
